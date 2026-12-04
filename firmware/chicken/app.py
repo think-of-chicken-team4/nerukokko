@@ -42,7 +42,7 @@ from eyes.ipc import (
     write_state,
 )
 from eyes.mood import TALK_LISTEN, TALK_SPEAK, TALK_THINK, choose_expression
-from hardware import GOLD, LISTENING, OFF, Led, Recorder, Speaker, tone_wav
+from hardware import GOLD, LISTENING, OFF, Led, Recorder, Speaker, buzzer_wav, tone_wav
 from outbox import Outbox, iso
 from uplink import Uplink
 
@@ -305,12 +305,19 @@ class ChickenApp:
         asyncio.create_task(self.led.sunrise(stop, config.ALARM_SUNRISE_SEC))
         asyncio.create_task(self._ring_sound(stop))
 
+    def _alarm_wav(self) -> bytes:
+        """アラームの音。ALARM_SOUND が voice で、声が用意できていればにわとりの声。それ以外はブザー音"""
+        if config.ALARM_SOUND == "voice":
+            return self.phrases.get(config.ALARM_PHRASE, self.voice) or buzzer_wav()
+        return buzzer_wav()
+
     async def _ring_sound(self, stop: asyncio.Event) -> None:
-        wav = self.phrases.get(config.ALARM_PHRASE, self.voice) or tone_wav(880, 0.6)
+        wav = self._alarm_wav()
+        pause = 0.5 if config.ALARM_SOUND != "voice" else 2.0
         while not stop.is_set():
             await self.speaker.play(wav, stop, volume=self.alarm_volume)  # アラームは、会話の音量と別
             try:
-                await asyncio.wait_for(stop.wait(), timeout=2.0)
+                await asyncio.wait_for(stop.wait(), timeout=pause)
             except asyncio.TimeoutError:
                 pass
 
@@ -356,7 +363,7 @@ class ChickenApp:
                 elif command == COMMAND_PREVIEW_VOICE:
                     self._preview(VOLUME_SAMPLE_PHRASE, None, "会話の声")
                 elif command == COMMAND_PREVIEW_ALARM:
-                    self._preview(config.ALARM_PHRASE, self.alarm_volume, "アラーム")
+                    self._preview_alarm()
                 elif command == COMMAND_STOP_RECORDING and self._talk_phase == TALK_LISTEN:
                     logger.info("「話し終わった」を受け取りました。録音を止めます")
                     self._record_stop.set()
@@ -398,6 +405,13 @@ class ChickenApp:
         logger.info("音量の確認：%s", name)
         wav = self.phrases.get(phrase, self.voice) or tone_wav(880 if volume is not None else 660, 0.6)
         asyncio.create_task(self.speaker.play(wav, volume=volume))
+
+    def _preview_alarm(self) -> None:
+        """オプションの確認ボタン：アラームの音を、いまのアラームの音量で 1 回流す"""
+        if self.alarm.ringing or self._busy_talking:
+            return
+        logger.info("音量の確認：アラーム")
+        asyncio.create_task(self.speaker.play(self._alarm_wav(), volume=self.alarm_volume))
 
     def _on_talk_requested(self) -> None:
         if self.alarm.ringing:

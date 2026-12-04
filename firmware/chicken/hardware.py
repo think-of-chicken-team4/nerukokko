@@ -156,6 +156,34 @@ def tone_wav(freq: float = 880.0, seconds: float = 0.4, rate: int = 24000) -> by
     return out.getvalue()
 
 
+def buzzer_wav(rate: int = 24000) -> bytes:
+    """アラームのブザー音（ピピピピ・ピピピピ）。小さなスピーカーでも聞こえやすい 2〜3 kHz の矩形波で、平均の大きさが声よりずっと大きい"""
+    amp = int(32767 * config.ALARM_BUZZER_AMPLITUDE)
+    beep_sec, gap_sec, fade = 0.16, 0.10, int(0.004 * rate)
+    frames = bytearray()
+
+    def silence(seconds: float) -> None:
+        frames.extend(bytes(2 * int(seconds * rate)))
+
+    for freq in (config.ALARM_BUZZER_FREQ_HZ, config.ALARM_BUZZER_FREQ_HZ * 0.8):  # 高い音・低い音の順に、4 回ずつ
+        for _ in range(4):
+            n = int(beep_sec * rate)
+            half = max(1, int(rate / freq / 2))
+            for i in range(n):
+                level = amp if (i // half) % 2 == 0 else -amp
+                level = int(level * min(1.0, i / fade, (n - i) / fade))  # 立ち上がり・立ち下がりで「ぷつっ」という雑音を抑える
+                frames += level.to_bytes(2, "little", signed=True)
+            silence(gap_sec)
+        silence(0.25)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return out.getvalue()
+
+
 class Speaker:
     """WAV を aplay で流す。一度に1つだけ（話し中は待つ）"""
 

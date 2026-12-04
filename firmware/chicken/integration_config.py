@@ -54,6 +54,10 @@ ENVIRONMENT_INTERVAL_SEC = _float("ENVIRONMENT_INTERVAL_SEC", 60)  # 温湿度�
 # ===== アラーム（F-01・F-02）=====
 ALARM_MAX_RING_SEC = _float("ALARM_MAX_RING_SEC", 30 * 60)  # 巣に戻らなくても、この時間で止める
 ALARM_SUNRISE_SEC = _float("ALARM_SUNRISE_SEC", 60)  # LED をだんだん明るくする時間
+# アラームの音。buzzer：ブザー音（ピピピピ。小さなスピーカーでも大きく聞こえる）／ voice：にわとりの声（ALARM_PHRASE）
+ALARM_SOUND = _str("ALARM_SOUND", "buzzer")
+ALARM_BUZZER_FREQ_HZ = _float("ALARM_BUZZER_FREQ_HZ", 2800)  # ブザーの高さ（Hz）。スピーカーが響きやすい高さに合わせる（実機で調整：C5）
+ALARM_BUZZER_AMPLITUDE = _float("ALARM_BUZZER_AMPLITUDE", 0.85)  # ブザーの波の大きさ（0〜1）。割れるなら下げる（実機で調整：C5）
 ALARM_PHRASE = _str("ALARM_PHRASE", "コケコッコー！おはようコケ！起きる時間だコケ！たまごを巣に戻してほしいコケ！")
 
 # ===== 寝返り（detectors.TurnDetector。実機で調整：E1・Issue #33）=====

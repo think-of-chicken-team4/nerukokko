@@ -91,5 +91,18 @@ class BoostLoudnessTest(unittest.TestCase):
         self.assertAlmostEqual(float(np.max(np.abs(out))), float(np.max(np.abs(read_samples(wav)))) * gain, delta=0.02)
 
 
+class BuzzerTest(unittest.TestCase):
+    def test_buzzer_is_much_louder_than_voice_level(self) -> None:
+        samples = read_samples(hardware.buzzer_wav())
+        self.assertGreater(len(samples), 24000)  # 1 秒より長い
+        self.assertLessEqual(float(np.max(np.abs(samples))), 1.0)
+        active = samples[np.abs(samples) > 0.01]
+        self.assertGreater(rms(active), 0.6)  # 鳴っている間の平均の大きさ。声の目標（0.26）の倍以上
+
+    def test_buzzer_is_untouched_by_boost(self) -> None:
+        wav = hardware.buzzer_wav()
+        self.assertEqual(hardware.boost_loudness(wav, 0.26), wav)
+
+
 if __name__ == "__main__":
     unittest.main()
