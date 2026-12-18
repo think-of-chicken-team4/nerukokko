@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>ねるコッコ ｜ 音声テスト</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #fff9ed;
+      color: #463527;
+      font: 16px/1.7 system-ui;
+      margin: 0;
+      padding: 6vh 16px;
+    }
+    main {
+      max-width: 580px;
+      margin: auto;
+      text-align: center;
+    }
+    small {
+      color: #806650;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+    }
+    h1 {
+      font-size: 28px;
+      margin: 8px;
+    }
+    article {
+      background: white;
+      padding: 28px 18px;
+      border: 1px solid #eedfc9;
+      border-radius: 32px;
+      box-shadow: 0 8px 0 #f5e9d5;
+      margin: 24px 0;
+    }
+    #bird {
+      font-size: 76px;
+      line-height: 1.45;
+    }
+    #state {
+      font-size: 19px;
+      font-weight: bold;
+    }
+    #reply {
+      min-height: 3.5em;
+      margin: 14px auto;
+      max-width: 390px;
+    }
+    button {
+      cursor: pointer;
+      background: #ffcb54;
+      border: none;
+      border-radius: 30px;
+      padding: 13px 28px;
+      color: inherit;
+      font: bold 16px system-ui;
+      margin: 5px;
+    }
+    #demo {
+      background: #fff4d9;
+    }
+    #stop {
+      background: #ffd9ce;
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    footer,
+    #cost {
+      font-size: 14px;
+      color: #765f49;
+    }
+    #cost {
+      border-top: 1px solid #efeadf;
+      margin-top: 20px;
+      padding-top: 16px;
+    }
+    meter {
+      width: 160px;
+      height: 12px;
+    }
+    .options {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    select {
+      border: 1px solid #e5cfab;
+      padding: 8px;
+      background: #fffaf0;
+      color: inherit;
+      font: inherit;
+      border-radius: 12px;
+    }
+    #result {
+      font-size: 14px;
+      color: #765f49;
+      margin-bottom: 14px;
+    }
+    input {
+      accent-color: #965719;
+    }
+  </style>
+  <main>
+    <small>ねるコッコ　／　GEMINI LIVE 1</small>
+    <h1>音声テスト</h1>
+    <article>
+      <div id="bird">🐔</div>
+      <div id="state" role="status">話しかけてみよう</div>
+      <meter id="level" value="0" max="1"></meter>
+      <div id="reply">「寝る前に何をしたらいいかな？」</div>
+      <div id="result"></div>
+      <div class="options">
+        <label
+          >声　<select id="voice">
+            <option value="Puck">にわとり（Puck）</option>
+            <option value="Leda">ひよこ（Leda）</option>
+          </select></label
+        >
+        <label
+          ><input id="koke" type="checkbox" checked /> 語尾に「コケ」</label
+        >
+      </div>
+      <button id="talk">連続会話を始める</button
+      ><button id="demo">声を試す（1往復）</button
+      ><button id="stop" hidden>停止</button>
+      <div id="cost">返答ごとに会話の累計額を表示します</div>
+    </article>
+    <footer>
+      再生が終わると自動で聞き取りを再開します。<br />停止ボタン・無音約30秒・接続3分のいずれかで終了します。<br />マイクの音声は「聞いているよ」の間だけGoogleに送信します。<br />このMacには会話を保存しません。睡眠記録と予定は未接続です。
+    </footer>
+  </main>
+  <script type="module">
+    const [talk, demo, stop, state, reply, level, cost] = [
+      "talk",
+      "demo",
+      "stop",
+      "state",
+      "reply",
+      "level",
+      "cost",
+    ].map((x) => document.getElementById(x));
+    const voice = document.querySelector("#voice"),
+      koke = document.querySelector("#koke"),
+      result = document.querySelector("#result");
+    async function run(mock) {
+      talk.disabled = demo.disabled = voice.disabled = koke.disabled = true;
+      state.textContent = mock ? "質問を準備中…" : "マイクの許可を確認中…";
+      reply.textContent = result.textContent = "";
+      let ctx,
+        stream,
+        ws,
+        proc,
+        source,
+        raw,
+        next = 0,
+        finished = false,
+        interval,
+        closing = false,
+        listening = false,
+        clearReply = true;
+      function mute() {
+        listening = false;
+        clearInterval(interval);
+        stream?.getTracks().forEach((t) => (t.enabled = false));
+        level.value = 0;
+      }
+      function release() {
+        mute();
+        proc?.disconnect();
+        source?.disconnect();
+        stream?.getTracks().forEach((t) => t.stop());
+      }
+      function reset(label) {
+        if (finished) return;
+        finished = true;
+        release();
+        ws?.close();
+        ctx?.close();
+        state.textContent = label;
+        talk.disabled = demo.disabled = voice.disabled = koke.disabled = false;
+        stop.hidden = true;
+        window.removeEventListener("pagehide", leave);
+      }
+      function leave() {
+        reset("停止しました");
+      }
+      function listen() {
+        state.textContent = mock
+          ? "合成音声を送信中…"
+          : "聞いているよ。どうぞ！";
+        listening = true;
+        clearReply = true;
+        if (mock) {
+          let pos = 0;
+          interval = setInterval(() => {
+            const packet = new Uint8Array(640);
+            packet.set(raw.subarray(pos, pos + 640));
+            pos += 640;
+            if (ws.readyState === 1) ws.send(packet);
+          }, 20);
+        } else stream.getTracks().forEach((t) => (t.enabled = true));
+      }
+      try {
+        window.addEventListener("pagehide", leave);
+        ctx = new AudioContext({ sampleRate: 16000 });
+        await ctx.resume();
+        if (mock) {
+          raw = new Uint8Array(await (await fetch("/sample")).arrayBuffer());
+          if (!raw.length) throw Error();
+        } else {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+          });
+          if (finished) {
+            release();
+            return;
+          }
+          mute();
+          source = ctx.createMediaStreamSource(stream);
+          proc = ctx.createScriptProcessor(512, 1, 1);
+          proc.onaudioprocess = (ev) => {
+            if (!listening || ws?.readyState !== 1) return;
+            const x = ev.inputBuffer.getChannelData(0);
+            level.value = Math.min(1, Math.max(...x) * 5);
+            ws.send(
+              Int16Array.from(x, (v) => Math.max(-1, Math.min(1, v)) * 32767),
+            );
+          };
+          source.connect(proc);
+          proc.connect(ctx.destination);
+        }
+        stop.hidden = false;
+        stop.onclick = () => {
+          if (ws.readyState === 1 && !closing) {
+            release();
+            ctx.close();
+            ws.send("stop");
+            state.textContent = "停止中…";
+            setTimeout(leave, 800);
+          } else leave();
+        };
+        state.textContent = "接続中…";
+        const params = new URLSearchParams({ voice: voice.value });
+        if (koke.checked) params.set("koke", "1");
+        if (mock) params.set("demo", "1");
+        ws = new WebSocket("ws://" + location.host + "/talk?" + params);
+        ws.binaryType = "arraybuffer";
+        ws.onclose = (e) => {
+          if (!closing)
+            reset(e.reason || "接続が切れました。もう一度お試しください");
+        };
+        ws.onmessage = ({ data }) => {
+          if (finished) return;
+          if (typeof data !== "string") {
+            if (ctx.state === "closed") return;
+            const samples = new Int16Array(data),
+              b = ctx.createBuffer(1, samples.length, 24000);
+            b.copyToChannel(
+              Float32Array.from(samples, (x) => x / 32768),
+              0,
+            );
+            const player = ctx.createBufferSource();
+            player.buffer = b;
+            player.connect(ctx.destination);
+            if (next <= ctx.currentTime) next = ctx.currentTime + 0.09;
+            player.start(next);
+            next += b.duration;
+            return;
+          }
+          const e = JSON.parse(data);
+          if (e.listen) listen();
+          if (e.speaking) {
+            mute();
+            state.textContent = "お返事中…";
+          }
+          if (e.text) {
+            if (clearReply) reply.textContent = "";
+            clearReply = false;
+            reply.textContent += e.text;
+          }
+          if (e.cost)
+            cost.textContent =
+              "有料換算　今回 " +
+              e.cost.今回概算 +
+              " ／ 今月 " +
+              e.cost.今月概算 +
+              " ／ 残り " +
+              e.cost.予算残り;
+          if (e.turn) {
+            mute();
+            result.textContent =
+              e.turns +
+              " 回答" +
+              (e.ms ? "　初音まで約" + (e.ms / 1000).toFixed(2) + "秒" : "");
+            if (!mock) {
+              const resume = () => {
+                if (finished || closing || ws.readyState !== 1) return;
+                if (ctx.currentTime < next + 0.16)
+                  return setTimeout(resume, 50);
+                ws.send("resume");
+              };
+              resume();
+            }
+          }
+          if (e.status) {
+            closing = true;
+            release();
+            const message =
+              {
+                audio: "試聴が終わりました",
+                idle: "無音のため終了しました",
+                timeout: "制限時間になりました",
+                stop: "停止しました",
+              }[e.status] ?? "応答なし。もう一度お試しください";
+            setTimeout(
+              () => reset(message),
+              e.status === "stop"
+                ? 0
+                : Math.max(0, (next - ctx.currentTime) * 1000 + 150),
+            );
+          }
+        };
+      } catch {
+        reset(
+          mock
+            ? "合成音声を準備できませんでした"
+            : "マイクの設定と許可を確認してください",
+        );
+      }
+    }
+    talk.onclick = () => run(false);
+    demo.onclick = () => run(true);
+  </script>
+</html>

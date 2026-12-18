@@ -150,3 +150,6 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# 開発時の音声比較の利用履歴
+/server/.voice-usage.sqlite*

@@ -7,10 +7,15 @@
     "test:db": "node tests/db/schema.test.mjs",
     "supabase": "supabase",
     "gen:types": "supabase gen types typescript --local > ../app/src/types/database.ts && supabase gen types typescript --local > supabase/functions/_shared/database.types.ts",
-    "test:functions": "node --experimental-strip-types --test \"tests/functions/*.test.ts\""
+    "test:functions": "node --experimental-strip-types --test \"tests/functions/*.test.ts\"",
+    "test:voice": "node --test tests/voice/compare.test.mjs",
+    "bench:voice": "node --env-file=supabase/functions/.env tests/voice/compare.mjs",
+    "usage:voice": "node --env-file-if-exists=supabase/functions/.env tests/voice/usage.mjs",
+    "talk:voice": "node --env-file=supabase/functions/.env tests/voice/talk.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
-    "supabase": "^2.117.0"
+    "supabase": "^2.117.0",
+    "ws": "^8.23.3"
   }
 }
